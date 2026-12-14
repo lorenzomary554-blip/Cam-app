@@ -1,0 +1,134 @@
+:root {
+  --guide-opacity: 0.65;
+  --accent-amber: #F59E0B;
+  --level-emerald: #10B981;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background-color: #0A0A0A;
+  color: #FFFFFF;
+  overflow: hidden;
+  overscroll-behavior: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+}
+
+/* Crisp 1px SVG composition guides */
+.fg-guide-line {
+  stroke: rgba(255, 255, 255, var(--guide-opacity));
+  stroke-width: 1;
+}
+
+.fg-guide-subtle {
+  stroke: rgba(255, 255, 255, calc(var(--guide-opacity) * 0.42));
+  stroke-width: 1;
+}
+
+.fg-guide-accent-ring {
+  stroke: rgba(245, 158, 11, calc(min(1, var(--guide-opacity) * 1.25)));
+  stroke-width: 1.25;
+}
+
+.fg-guide-accent-stroke {
+  stroke: rgba(245, 158, 11, calc(min(1, var(--guide-opacity) * 1.3)));
+  stroke-width: 1.5;
+}
+
+.fg-guide-accent-dot {
+  fill: rgba(245, 158, 11, calc(min(1, var(--guide-opacity) * 1.3)));
+}
+
+.fg-guide-label {
+  fill: rgba(255, 255, 255, calc(min(0.85, var(--guide-opacity) * 1.1)));
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+}
+
+/* Hide scrollbars cleanly on horizontal pill selectors */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Tactile shutter flash animation */
+@keyframes shutterFlashAnim {
+  0% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.shutter-flash-active {
+  animation: shutterFlashAnim 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Tap-to-focus reticle animation */
+@keyframes reticlePulse {
+  0% {
+    transform: translate(-50%, -50%) scale(1.35);
+    opacity: 0;
+  }
+  20% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+  80% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0;
+  }
+}
+
+.reticle-animate {
+  animation: reticlePulse 1.1s ease-out forwards;
+}
+
+/* Pro Camera Range Slider Styling */
+input[type="range"].fg-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.18);
+  outline: none;
+}
+
+input[type="range"].fg-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #F59E0B;
+  border: 2px solid #0A0A0A;
+  box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.55);
+  cursor: pointer;
+}
+
+input[type="range"].fg-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #F59E0B;
+  border: 2px solid #0A0A0A;
+  cursor: pointer;
+}

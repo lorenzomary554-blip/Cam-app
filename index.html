@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+  />
+  <title>FrameGuide — Composition Camera</title>
+
+  <!-- PWA Metadata -->
+  <meta name="theme-color" content="#0A0A0A" />
+  <meta name="background-color" content="#0A0A0A" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FrameGuide" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            oled: '#0A0A0A',
+            amberpro: '#F59E0B',
+          },
+        },
+      },
+    };
+  </script>
+
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body class="bg-[#0A0A0A] text-white antialiased overflow-hidden select-none">
+  <div id="app" class="relative w-full h-[100dvh] bg-[#0A0A0A] overflow-hidden">
+
+    <!-- Edge-to-Edge Viewfinder Stage -->
+    <main
+      id="viewfinder-stage"
+      class="absolute inset-0 flex items-center justify-center bg-[#0A0A0A]"
+    >
+      <!-- Active Aspect-Matched Frame Viewport -->
+      <div
+        id="frame-viewport"
+        class="relative overflow-hidden bg-black ring-1 ring-white/15 transition-all duration-200 ease-out"
+      >
+        <video
+          id="camera-video"
+          autoplay
+          playsinline
+          muted
+          class="w-full h-full object-cover"
+        ></video>
+
+        <!-- Interactive Composition Overlay SVG -->
+        <svg
+          id="overlay-svg"
+          class="absolute inset-0 w-full h-full pointer-events-none transition-opacity duration-200"
+          preserveAspectRatio="none"
+        ></svg>
+
+        <!-- Faint Pose / Shot Silhouette Overlay -->
+        <div
+          id="pose-overlay"
+          class="absolute inset-0 pointer-events-none flex items-center justify-center p-4 text-amber-400/55 opacity-0 transition-opacity duration-200"
+        ></div>
+
+        <!-- Digital Horizon Level (Active in Portrait & Horizon mode or when toggled) -->
+        <div
+          id="horizon-level"
+          class="hidden absolute inset-0 pointer-events-none flex items-center justify-center"
+        >
+          <div class="relative flex flex-col items-center gap-1.5">
+            <div class="relative w-44 h-8 flex items-center justify-center">
+              <!-- Fixed Reference Ticks -->
+              <div class="absolute left-0 w-4 h-[1px] bg-white/40"></div>
+              <div class="absolute right-0 w-4 h-[1px] bg-white/40"></div>
+              <div id="horizon-center-dot" class="w-1.5 h-1.5 rounded-full bg-white/60 transition-colors duration-150"></div>
+              <!-- Rotating Level Bar -->
+              <div
+                id="horizon-bar"
+                class="w-28 h-[1.5px] bg-white/85 rounded-full transition-colors duration-150 shadow-sm"
+              ></div>
+            </div>
+            <div
+              id="horizon-badge"
+              class="px-2 py-0.5 rounded-full text-[11px] font-mono font-medium tracking-wider backdrop-blur-md bg-black/60 border border-white/15 text-white/90 transition-colors duration-150"
+            >
+              0.0°
+            </div>
+            <!-- Shown only on browsers requiring explicit motion sensor permission (e.g. iOS) -->
+            <button
+              id="enable-level-btn"
+              type="button"
+              class="hidden pointer-events-auto mt-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-amber-500 text-black shadow-lg"
+            >
+              Tap to Enable Level
+            </button>
+          </div>
+        </div>
+
+        <!-- Tap-to-Focus Reticle -->
+        <div
+          id="focus-reticle"
+          class="hidden absolute w-14 h-14 border border-amber-400 rounded-md pointer-events-none shadow-[0_0_10px_rgba(245,158,11,0.35)]"
+        >
+          <div class="absolute inset-0 m-auto w-1.5 h-1.5 rounded-full bg-amber-400"></div>
+        </div>
+
+        <!-- Shutter Flash Feedback -->
+        <div
+          id="shutter-flash"
+          class="absolute inset-0 bg-white opacity-0 pointer-events-none"
+        ></div>
+      </div>
+    </main>
+
+    <!-- Camera Unavailable / Permission Error State -->
+    <div
+      id="camera-error"
+      class="hidden absolute inset-0 z-40 flex items-center justify-center p-6 bg-[#0A0A0A]/95 backdrop-blur-md"
+    >
+      <div class="max-w-sm w-full rounded-2xl bg-white/5 border border-white/10 p-6 text-center space-y-4">
+        <div class="w-12 h-12 mx-auto rounded-full bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z"/>
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0Z"/>
+          </svg>
+        </div>
+        <h2 class="text-base font-semibold tracking-tight">Camera Access Required</h2>
+        <p id="camera-error-msg" class="text-xs text-white/65 leading-relaxed">
+          FrameGuide needs access to your rear camera to display the live composition viewfinder. Please allow camera permissions in Chrome and reload.
+        </p>
+        <button
+          id="retry-camera-btn"
+          type="button"
+          class="w-full py-2.5 px-4 rounded-xl bg-amber-500 text-black font-semibold text-sm active:scale-95 transition-transform"
+        >
+          Enable Camera
+        </button>
+      </div>
+    </div>
+
+    <!-- TOP HUD: Quick Controls & Collapsible Composition Hint -->
+    <header
+      id="top-hud"
+      class="absolute top-0 inset-x-0 z-20 px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pointer-events-none flex flex-col gap-2"
+    >
+      <div class="flex items-center justify-between gap-2 pointer-events-auto">
+        <!-- Brand & Live Stream Resolution Pill -->
+        <div class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full backdrop-blur-md bg-black/55 border border-white/10">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span class="text-[11px] font-semibold tracking-wider uppercase text-white/90">FrameGuide</span>
+          <span id="res-indicator" class="hidden sm:inline text-[10px] font-mono text-white/45 pl-1 border-l border-white/10"></span>
+        </div>
+
+        <!-- Aspect Ratio Segmented Switcher -->
+        <div
+          id="aspect-switcher"
+          class="flex items-center p-0.5 rounded-full backdrop-blur-md bg-black/55 border border-white/10"
+          role="group"
+          aria-label="Aspect Ratio"
+        >
+          <button
+            type="button"
+            data-aspect="4:3"
+            class="aspect-btn px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide transition-colors bg-amber-500 text-black"
+          >
+            4:3
+          </button>
+          <button
+            type="button"
+            data-aspect="16:9"
+            class="aspect-btn px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide transition-colors text-white/75 hover:text-white"
+          >
+            16:9
+          </button>
+          <button
+            type="button"
+            data-aspect="1:1"
+            class="aspect-btn px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-wide transition-colors text-white/75 hover:text-white"
+          >
+            1:1
+          </button>
+        </div>
+
+        <!-- Right Quick Toggles: Grid Opacity, Torch, Flip -->
+        <div class="flex items-center gap-1.5">
+          <!-- Grid Opacity Cycle -->
+          <button
+            id="opacity-btn"
+            type="button"
+            title="Grid Opacity"
+            class="h-8 px-2.5 rounded-full backdrop-blur-md bg-black/55 border border-white/10 flex items-center gap-1 text-[11px] font-medium text-white/85 active:scale-95 transition"
+          >
+            <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h12A2.25 2.25 0 0 1 20.25 6v12A2.25 2.25 0 0 1 18 20.25H6A2.25 2.25 0 0 1 3.75 18V6ZM9.75 3.75v16.5M14.25 3.75v16.5M3.75 9.75h16.5M3.75 14.25h16.5"/>
+            </svg>
+            <span id="opacity-label" class="font-mono text-[10px]">65%</span>
+          </button>
+
+          <!-- Torch Toggle -->
+          <button
+            id="torch-btn"
+            type="button"
+            title="Flashlight / Torch"
+            class="hidden w-8 h-8 rounded-full backdrop-blur-md bg-black/55 border border-white/10 flex items-center justify-center text-white/80 active:scale-95 transition"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z"/>
+            </svg>
+          </button>
+
+          <!-- Switch Camera -->
+          <button
+            id="flip-cam-btn"
+            type="button"
+            title="Switch Camera"
+            class="w-8 h-8 rounded-full backdrop-blur-md bg-black/55 border border-white/10 flex items-center justify-center text-white/80 active:scale-95 transition"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7M4.031 9.865a8.25 8.25 0 0 1 13.803-3.7l3.181 3.182m0-4.991v4.99"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Collapsible Composition Hint Badge -->
+      <div class="flex justify-center pointer-events-auto">
+        <button
+          id="hint-badge"
+          type="button"
+          class="max-w-md rounded-2xl backdrop-blur-md bg-black/55 border border-white/10 px-3 py-1.5 text-left flex items-start gap-2 transition-all duration-200 active:scale-[0.99]"
+        >
+          <span class="mt-0.5 shrink-0 w-4 h-4 rounded-full bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400">
+            <svg class="w-2.5 h-2.5" fill="currentColor" viewBox="0 0 20 20">
+              <path d="M10 2a6 6 0 0 0-3.815 10.631C6.716 13.076 7 13.71 7 14.37V15a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1v-.63c0-.66.284-1.294.815-1.739A6 6 0 0 0 10 2Zm-2 15.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 0 1h-3a.5.5 0 0 1-.5-.5Z"/>
+            </svg>
+          </span>
+          <div id="hint-content" class="flex-1 min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span id="hint-title" class="text-[11px] font-semibold text-amber-400 tracking-wide uppercase">Rule of Thirds</span>
+              <span class="text-[10px] text-white/40">· Tap to hide</span>
+            </div>
+            <p id="hint-text" class="text-[11px] leading-snug text-white/80 mt-0.5">
+              Align your subject’s eyes or horizon along the gridlines, and place key focal points on the 4 glowing intersections.
+            </p>
+          </div>
+          <span id="hint-collapsed-label" class="hidden text-[11px] font-medium text-white/80 pr-1">Tip</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- BOTTOM THUMB ZONE HUD -->
+    <footer
+      id="bottom-hud"
+      class="absolute bottom-0 inset-x-0 z-20 px-3.5 pt-8 pb-[max(1rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#0A0A0A]/95 via-[#0A0A0A]/65 to-transparent pointer-events-none flex flex-col gap-3"
+    >
+      <!-- Contextual Action Chips & Pro Controls Drawer -->
+      <div class="flex flex-col items-center gap-2 pointer-events-auto">
+        <!-- Pro Exposure / Zoom / Focus Panel (only shows supported controls) -->
+        <div
+          id="pro-panel"
+          class="hidden w-full max-w-md rounded-2xl backdrop-blur-md bg-black/70 border border-white/12 p-3 space-y-2.5"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-semibold uppercase tracking-widest text-amber-400">Pro Controls</span>
+            <button
+              id="pro-reset-btn"
+              type="button"
+              class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-white/10 text-white/80 hover:text-white active:scale-95"
+            >
+              Auto Reset
+            </button>
+          </div>
+
+          <!-- Zoom Slider -->
+          <div id="pro-zoom-row" class="hidden flex items-center gap-3">
+            <span class="w-12 text-[11px] text-white/70 font-medium">Zoom</span>
+            <input id="pro-zoom-slider" type="range" class="fg-slider flex-1" />
+            <span id="pro-zoom-val" class="w-12 text-right font-mono text-[11px] text-amber-400">1.0x</span>
+          </div>
+
+          <!-- Exposure Compensation Slider -->
+          <div id="pro-ev-row" class="hidden flex items-center gap-3">
+            <span class="w-12 text-[11px] text-white/70 font-medium">EV</span>
+            <input id="pro-ev-slider" type="range" class="fg-slider flex-1" />
+            <span id="pro-ev-val" class="w-12 text-right font-mono text-[11px] text-amber-400">0.0</span>
+          </div>
+
+          <!-- Manual Focus Distance Slider -->
+          <div id="pro-focus-row" class="hidden flex items-center gap-3">
+            <span class="w-12 text-[11px] text-white/70 font-medium">Focus</span>
+            <input id="pro-focus-slider" type="range" class="fg-slider flex-1" />
+            <span id="pro-focus-val" class="w-12 text-right font-mono text-[11px] text-amber-400">AF</span>
+          </div>
+        </div>
+
+        <!-- Contextual Pills: Spiral Flip/Rotate + Active Pose Chip -->
+        <div class="flex items-center justify-center gap-2 flex-wrap">
+          <button
+            id="spiral-rotate-btn"
+            type="button"
+            class="hidden px-3 py-1.5 rounded-full backdrop-blur-md bg-black/60 border border-amber-500/40 text-amber-400 text-[11px] font-medium flex items-center gap-1.5 active:scale-95 transition"
+          >
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0 3.181 3.183a8.25 8.25 0 0 0 13.803-3.7"/>
+            </svg>
+            <span>Flip Spiral: <strong id="spiral-orient-label" class="font-semibold">Top Right</strong></span>
+          </button>
+
+          <button
+            id="active-pose-chip"
+            type="button"
+            class="hidden px-3 py-1.5 rounded-full backdrop-blur-md bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[11px] font-medium flex items-center gap-1.5 active:scale-95 transition"
+          >
+            <span id="active-pose-label">Pose</span>
+            <span class="text-amber-400/80 font-bold">×</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Horizontal Scrollable Composition Guide Selector -->
+      <nav
+        id="guide-pills"
+        aria-label="Composition Guides"
+        class="pointer-events-auto flex items-center gap-2 overflow-x-auto no-scrollbar px-1 py-0.5 justify-start sm:justify-center"
+      ></nav>
+
+      <!-- Primary Camera Action Row -->
+      <div class="pointer-events-auto flex items-center justify-between max-w-md w-full mx-auto px-2 pt-1">
+        <!-- Bottom-Left Thumbnail Preview -->
+        <button
+          id="gallery-thumb-btn"
+          type="button"
+          title="Recent Photos"
+          class="relative w-[52px] h-[52px] rounded-xl overflow-hidden bg-white/5 border border-white/15 flex items-center justify-center active:scale-95 transition disabled:opacity-40"
+          disabled
+        >
+          <img id="gallery-thumb-img" alt="Last capture" class="hidden w-full h-full object-cover" />
+          <svg id="gallery-thumb-empty" class="w-5 h-5 text-white/35" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Z"/>
+          </svg>
+          <span
+            id="gallery-count-badge"
+            class="hidden absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-black text-[9px] font-bold flex items-center justify-center"
+          >
+            0
+          </span>
+        </button>
+
+        <!-- Tactile Shutter Button -->
+        <button
+          id="shutter-btn"
+          type="button"
+          aria-label="Take Photo"
+          class="group relative w-[76px] h-[76px] rounded-full p-1.5 border-[2.5px] border-white/90 flex items-center justify-center active:scale-95 transition-transform"
+        >
+          <span class="w-full h-full rounded-full bg-white group-active:bg-amber-400 transition-colors shadow-inner"></span>
+        </button>
+
+        <!-- Right Controls: Pose Ideas + Pro Controls -->
+        <div class="flex items-center gap-2">
+          <button
+            id="pro-toggle-btn"
+            type="button"
+            title="Pro Exposure & Focus"
+            class="hidden w-11 h-11 rounded-full backdrop-blur-md bg-black/60 border border-white/15 flex flex-col items-center justify-center text-[10px] font-semibold tracking-wider text-white/85 active:scale-95 transition"
+          >
+            <span>PRO</span>
+          </button>
+
+          <button
+            id="pose-drawer-btn"
+            type="button"
+            title="Pose / Shot Ideas"
+            class="w-[52px] h-[52px] rounded-xl backdrop-blur-md bg-black/60 border border-white/15 flex flex-col items-center justify-center gap-0.5 text-white/85 active:scale-95 transition"
+          >
+            <svg class="w-5 h-5 text-amber-400" fill="none" stroke="currentColor" stroke-width="1.7" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/>
+            </svg>
+            <span class="text-[9px] font-medium tracking-wide uppercase text-white/70">Poses</span>
+          </button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- POSE / SHOT IDEA DRAWER -->
+    <div
+      id="pose-drawer"
+      class="hidden fixed inset-0 z-30 flex items-end justify-center bg-black/60 backdrop-blur-sm"
+    >
+      <div
+        id="pose-sheet"
+        class="w-full max-w-lg rounded-t-3xl bg-[#121212] border-t border-white/15 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3.5 shadow-2xl"
+      >
+        <div class="w-10 h-1 rounded-full bg-white/20 mx-auto"></div>
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-sm font-semibold tracking-tight text-white">Pose & Shot Ideas</h3>
+            <p class="text-[11px] text-white/55">Tap a wireframe guide to align your subject before shooting.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button
+              id="clear-pose-btn"
+              type="button"
+              class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/10 text-white/75 hover:text-white"
+            >
+              Clear
+            </button>
+            <button
+              id="close-pose-btn"
+              type="button"
+              class="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-white/80"
+              aria-label="Close Poses"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <div id="pose-grid" class="grid grid-cols-2 gap-2.5"></div>
+      </div>
+    </div>
+
+    <!-- PHOTO PREVIEW & SAVE MODAL -->
+    <div
+      id="gallery-modal"
+      class="hidden fixed inset-0 z-50 bg-[#0A0A0A] flex flex-col justify-between"
+    >
+      <!-- Modal Header -->
+      <div class="flex items-center justify-between px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3 border-b border-white/10 bg-[#0A0A0A]/90 backdrop-blur-md">
+        <button
+          id="gallery-close-btn"
+          type="button"
+          class="px-3 py-1.5 rounded-full bg-white/10 text-xs font-medium text-white active:scale-95"
+        >
+          ← Camera
+        </button>
+
+        <div class="text-center">
+          <div id="gallery-meta-res" class="text-xs font-mono font-semibold text-white">0 × 0</div>
+          <div id="gallery-meta-sub" class="text-[10px] text-white/55">4:3 · Rule of Thirds</div>
+        </div>
+
+        <button
+          id="gallery-delete-btn"
+          type="button"
+          class="px-3 py-1.5 rounded-full bg-red-500/15 border border-red-500/30 text-xs font-medium text-red-400 active:scale-95"
+        >
+          Delete
+        </button>
+      </div>
+
+      <!-- Full Resolution Preview -->
+      <div class="flex-1 min-h-0 flex items-center justify-center p-4 bg-[#0A0A0A]">
+        <img
+          id="gallery-preview-img"
+          alt="Captured preview"
+          class="max-w-full max-h-full object-contain rounded-lg ring-1 ring-white/10"
+        />
+      </div>
+
+      <!-- Session Strip + Save / Share Actions -->
+      <div class="px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] border-t border-white/10 bg-[#0A0A0A]/95 space-y-3">
+        <div id="gallery-strip" class="flex items-center gap-2 overflow-x-auto no-scrollbar"></div>
+
+        <div class="flex items-center gap-2.5 max-w-md mx-auto">
+          <button
+            id="gallery-share-btn"
+            type="button"
+            class="hidden px-4 py-3 rounded-xl bg-white/10 border border-white/15 text-sm font-semibold text-white active:scale-95 transition"
+          >
+            Share
+          </button>
+          <a
+            id="gallery-download-link"
+            href="#"
+            download="FrameGuide.jpg"
+            class="flex-1 py-3 px-4 rounded-xl bg-amber-500 text-black text-center text-sm font-semibold active:scale-95 transition flex items-center justify-center gap-2"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3"/>
+            </svg>
+            <span>Save to Device</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Off-Screen High-Resolution Capture Canvas -->
+    <canvas id="capture-canvas" class="hidden"></canvas>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
